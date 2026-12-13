@@ -1,0 +1,194 @@
+{
+  "entities": {
+    "StandConfig": {
+      "title": "Stand Configuration",
+      "description": "Publicly readable non-PII configuration for the exhibition stand.",
+      "type": "object",
+      "properties": {
+        "boothName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the exhibition booth."
+        },
+        "eventName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Name of the exhibition or school/campus event."
+        },
+        "boothCode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Booth number or location code."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Venue or building name."
+        },
+        "purposeOptions": {
+          "type": "array",
+          "description": "Optional selectable visit purposes (max 10 items)."
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the staff member who last updated the stand config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "boothName",
+        "eventName",
+        "boothCode",
+        "purposeOptions",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "Visitor": {
+      "title": "Visitor Attendance Record",
+      "description": "Attendance entry submitted directly by a visitor without login, readable only by authorized staff.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100,
+          "description": "Full name of the visitor."
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[+0-9\\s\\-()]{7,24}$",
+          "description": "Visitor mobile/WhatsApp phone number."
+        },
+        "studentClass": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50,
+          "description": "Visitor class, grade, or group (Kelas)."
+        },
+        "purpose": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Optional purpose of visiting the stand."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional notes added by visitor or staff."
+        },
+        "followUpStatus": {
+          "type": "string",
+          "enum": ["Baru", "Prioritas", "Sudah Dihubungi"],
+          "description": "Follow-up status managed by booth staff."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the visitor submitted attendance."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the record was last updated."
+        }
+      },
+      "required": [
+        "name",
+        "phone",
+        "studentClass",
+        "followUpStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PageVisit": {
+      "title": "Public Web Access Log",
+      "description": "Anonymous non-PII access log recording when a visitor opens the check-in page.",
+      "type": "object",
+      "properties": {
+        "deviceType": {
+          "type": "string",
+          "enum": ["mobile", "desktop"],
+          "description": "Form factor category of the visitor browser."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the page was accessed."
+        }
+      },
+      "required": [
+        "deviceType",
+        "createdAt"
+      ]
+    },
+    "StaffMember": {
+      "title": "Authorized Booth Staff",
+      "description": "Email allowlist record granting staff recap access to a verified Google user.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 120,
+          "description": "Lowercase Google email address of the authorized staff member."
+        },
+        "addedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the admin who added this staff member."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when staff access was granted."
+        }
+      },
+      "required": [
+        "email",
+        "addedBy",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/stand_config/{configId}": {
+      "schema": {
+        "$ref": "#/entities/StandConfig"
+      },
+      "description": "Public non-PII stand configuration (default document ID: 'default')."
+    },
+    "/visitors/{visitorId}": {
+      "schema": {
+        "$ref": "#/entities/Visitor"
+      },
+      "description": "Write-only drop-box for public visitor check-ins; readable and manageable exclusively by authorized staff."
+    },
+    "/page_visits/{visitId}": {
+      "schema": {
+        "$ref": "#/entities/PageVisit"
+      },
+      "description": "Anonymous non-PII web access counter entries; readable only by authorized staff."
+    },
+    "/staff/{staffEmail}": {
+      "schema": {
+        "$ref": "#/entities/StaffMember"
+      },
+      "description": "Authorized booth staff members allowed to read visitor recap data."
+    }
+  }
+}

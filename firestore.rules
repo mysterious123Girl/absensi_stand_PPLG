@@ -1,0 +1,167 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Global Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'noengsiheka@gmail.com';
+    }
+
+    function isStaff() {
+      return isAdmin() || (
+        isVerifiedUser() &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/staff/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isValidEmailKey(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 120 &&
+        email.matches('^[^/]+@[^/]+\\.[^/]+$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidStandConfig(data) {
+      return data.keys().hasAll(['boothName', 'eventName', 'boothCode', 'purposeOptions', 'updatedBy', 'updatedAt']) &&
+        data.keys().hasOnly(['boothName', 'eventName', 'boothCode', 'location', 'purposeOptions', 'updatedBy', 'updatedAt']) &&
+        data.boothName is string && data.boothName.size() >= 1 && data.boothName.size() <= 80 &&
+        data.eventName is string && data.eventName.size() >= 1 && data.eventName.size() <= 100 &&
+        data.boothCode is string && data.boothCode.size() >= 1 && data.boothCode.size() <= 24 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+        data.purposeOptions is list &&
+        data.purposeOptions.size() >= 1 &&
+        data.purposeOptions.size() <= 10 &&
+        data.purposeOptions[0] is string &&
+        data.purposeOptions[0].size() >= 1 &&
+        data.purposeOptions[0].size() <= 80 &&
+        isValidId(data.updatedBy) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisitor(data) {
+      return data.keys().hasAll(['name', 'phone', 'studentClass', 'followUpStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['name', 'phone', 'studentClass', 'purpose', 'notes', 'followUpStatus', 'createdAt', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 100 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 24 && data.phone.matches('^[+0-9\\s\\-()]{7,24}$') &&
+        data.studentClass is string && data.studentClass.size() >= 1 && data.studentClass.size() <= 50 &&
+        (!('purpose' in data) || (data.purpose is string && data.purpose.size() <= 80)) &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 300)) &&
+        data.followUpStatus is string &&
+        data.followUpStatus in ['Baru', 'Prioritas', 'Sudah Dihubungi'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPageVisit(data) {
+      return data.keys().hasAll(['deviceType', 'createdAt']) &&
+        data.keys().hasOnly(['deviceType', 'createdAt']) &&
+        data.deviceType is string &&
+        data.deviceType in ['mobile', 'desktop'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidStaffMember(data, staffEmail) {
+      return data.keys().hasAll(['email', 'addedBy', 'createdAt']) &&
+        data.keys().hasOnly(['email', 'addedBy', 'createdAt']) &&
+        isValidEmailKey(data.email) &&
+        data.email == staffEmail &&
+        isValidId(data.addedBy) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // Non-PII stand configuration: single 'default' document readable on public form
+    match /stand_config/{configId} {
+      allow get: if configId == 'default' || isStaff();
+      allow list: if isStaff();
+      allow create, update: if isStaff() &&
+        configId == 'default' &&
+        isValidStandConfig(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Public write-only check-in drop-box; PII readable & manageable strictly by authorized staff
+    match /visitors/{visitorId} {
+      allow get: if isStaff() && isValidId(visitorId);
+      allow list: if isStaff();
+
+      allow create: if isValidId(visitorId) &&
+        isValidVisitor(incoming()) &&
+        incoming().followUpStatus == 'Baru' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isStaff() &&
+        isValidId(visitorId) &&
+        isValidVisitor(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() || (
+            existing().followUpStatus != 'Sudah Dihubungi' && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['followUpStatus', 'notes', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'studentClass', 'purpose', 'notes', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isStaff() && isValidId(visitorId);
+    }
+
+    // Anonymous web access logs: public create-only, staff-only read
+    match /page_visits/{visitId} {
+      allow get: if isStaff() && isValidId(visitId);
+      allow list: if isStaff();
+      allow create: if isValidId(visitId) &&
+        isValidPageVisit(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // Staff allowlist: admin manages, signed-in user may check own email record
+    match /staff/{staffEmail} {
+      allow get: if isAdmin() || (
+        isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == staffEmail
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidEmailKey(staffEmail) &&
+        isValidStaffMember(incoming(), staffEmail) &&
+        incoming().addedBy == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidEmailKey(staffEmail);
+    }
+  }
+}

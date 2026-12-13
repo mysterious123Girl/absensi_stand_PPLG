@@ -1,0 +1,8 @@
+{
+  "name": "LokaHadir — Absensi Pengunjung Stand Pameran",
+  "description": "Aplikasi absensi digital untuk mencatat nama, nomor telepon, dan tujuan kunjungan pengunjung ke stand pameran secara cepat dan terstruktur.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
